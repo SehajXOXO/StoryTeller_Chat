@@ -1,50 +1,61 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.UI;
+using Photon.Pun;
+using ExitGames.Client.Photon;
 
-public class AvatarSave : MonoBehaviour
+public class AvatarSave : MonoBehaviourPunCallbacks  // ← Changed here
 {
-    [Header("Assign your 7 buttons here")]
+    [Header("Assign your avatar buttons")]
     public Button[] avatarButtons;
 
     private string saveKey = "SelectedAvatar";
+    public int CurrentAvatarIndex { get; private set; } = 0;
 
     private void Start()
     {
-        // Setup button listeners
+        CurrentAvatarIndex = PlayerPrefs.GetInt(saveKey, 0);
+
+        // Button listeners
         for (int i = 0; i < avatarButtons.Length; i++)
         {
             int index = i;
-
-            avatarButtons[i].onClick.AddListener(() =>
-            {
-                OnAvatarButtonClicked(index);
-            });
+            avatarButtons[i].onClick.AddListener(() => SelectAvatar(index));
         }
 
-     
+        // Sync after a short delay
+        Invoke(nameof(SyncToPhoton), 0.5f);
     }
 
-    void OnAvatarButtonClicked(int index)
+    public void SelectAvatar(int index)
     {
-        Debug.Log("Button Pressed: " + index);
-
-        // Save selected avatar
+        CurrentAvatarIndex = index;
         PlayerPrefs.SetInt(saveKey, index);
         PlayerPrefs.Save();
+
+        SyncToPhoton();
+        Debug.Log($"[Avatar] Changed to {index}");
     }
 
-    void LoadAvatar()
+    public void SyncToPhoton()
     {
-        if (PlayerPrefs.HasKey(saveKey))
-        {
-            int savedIndex = PlayerPrefs.GetInt(saveKey);
-            Debug.Log("Loaded Avatar: " + savedIndex);
+        Hashtable props = new Hashtable
+    {
+        { "AvatarIndex", CurrentAvatarIndex }
+    };
 
-            // You can use this index to update UI later
-        }
-        else
-        {
-            Debug.Log("No Avatar Saved Yet");
-        }
+        PhotonNetwork.LocalPlayer.SetCustomProperties(props);
+    }
+
+    public int GetAvatarIndex()
+    {
+        return CurrentAvatarIndex;
+    }
+
+    // ✅ Now this will work
+    public override void OnJoinedRoom()
+    {
+        base.OnJoinedRoom();
+        SyncToPhoton();
+        Debug.Log("[Avatar] Synced on Joined Room");
     }
 }

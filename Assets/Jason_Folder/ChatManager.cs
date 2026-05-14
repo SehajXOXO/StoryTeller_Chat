@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.UI;
 using Photon.Pun;
 using Photon.Realtime;
@@ -9,31 +9,20 @@ public class ChatManager : MonoBehaviourPunCallbacks, IOnEventCallback
 {
     public Transform messagesContainer;
     public GameObject messageItemPrefab;
+
     public TMP_InputField chatInputField;
     public Button sendButton;
 
-    
     private const byte ChatEventCode = 1;
 
-    void Start()
+    private void Start()
     {
-        sendButton.onClick.AddListener(OnSendButtonClicked);
+        sendButton.onClick.AddListener(SendChatMessage);
     }
 
-    void OnDestroy()
+    private void Update()
     {
-        sendButton.onClick.RemoveListener(OnSendButtonClicked);
-    }
-
-    void OnSendButtonClicked()
-    {
-        SendChatMessage();
-    }
-
-    void Update()
-    {
-        
-        if (Input.GetKeyDown(KeyCode.Return))
+        if (Input.GetKeyDown(KeyCode.Return) && chatInputField.isFocused)
         {
             SendChatMessage();
         }
@@ -41,93 +30,76 @@ public class ChatManager : MonoBehaviourPunCallbacks, IOnEventCallback
 
     void SendChatMessage()
     {
-        if (chatInputField == null)
-        {
-            Debug.LogError("ChatInputField is NULL!");
-            return;
-        }
-
-        string text = chatInputField.text;
+        string text = chatInputField.text.Trim();
 
         if (string.IsNullOrEmpty(text))
             return;
 
-        string senderName = string.IsNullOrEmpty(PhotonNetwork.NickName)
-            ? "Unknown"
-            : PhotonNetwork.NickName;
-
-        int avatarIndex = 0;
-
-        if (AvatarManager.Instance != null)
+        object[] data = new object[]
         {
-            avatarIndex = AvatarManager.Instance.GetAvatarIndex();
-        }
-        else
-        {
-            Debug.LogWarning("AvatarManager not found!");
-        }
+            PhotonNetwork.LocalPlayer.ActorNumber,
+            PhotonNetwork.NickName,
+            text
+        };
 
-        object[] data = new object[] { senderName, text, avatarIndex };
+        PhotonNetwork.RaiseEvent(
+            ChatEventCode,
+            data,
+            new RaiseEventOptions { Receivers = ReceiverGroup.All },
+            new SendOptions { Reliability = true }
+        );
 
         chatInputField.text = "";
-
-        RaiseEventOptions options = new RaiseEventOptions
-        {
-            Receivers = ReceiverGroup.All
-        };
-
-        SendOptions sendOptions = new SendOptions
-        {
-            Reliability = true
-        };
-
-        PhotonNetwork.RaiseEvent(ChatEventCode, data, options, sendOptions);
     }
 
     public void OnEvent(EventData photonEvent)
     {
-        if (photonEvent.Code == ChatEventCode)
+        if (photonEvent.Code != ChatEventCode)
+            return;
+
+        object[] data = (object[])photonEvent.CustomData;
+
+        int actorNumber = (int)data[0];
+        string senderName = (string)data[1];
+        string messageText = (string)data[2];
+
+        Player sender = PhotonNetwork.CurrentRoom.GetPlayer(actorNumber);
+
+        int avatarIndex = 0;
+
+        if (sender != null)
         {
-            object[] receivedData = (object[])photonEvent.CustomData;
-
-            string senderName = (string)receivedData[0];
-            string messageText = (string)receivedData[1];
-            int avatarIndex = (int)receivedData[2];
-
-            AddMessageToUI(senderName, messageText, avatarIndex);
+            if (sender.CustomProperties.TryGetValue("AvatarIndex", out object value))
+            {
+                avatarIndex = (int)value;
+            }
         }
+
+        Debug.Log($"MESSAGE FROM {senderName} | Actor={actorNumber} | Avatar={avatarIndex}");
+
+        AddMessageToUI(senderName, messageText, avatarIndex);
     }
 
     void AddMessageToUI(string senderName, string messageText, int avatarIndex)
     {
         GameObject item = Instantiate(messageItemPrefab, messagesContainer);
 
-        // Set text
-        TMP_Text textComponent = item.GetComponentInChildren<TMP_Text>();
-        if (textComponent != null)
+        TMP_Text txt = item.GetComponentInChildren<TMP_Text>();
+
+        if (txt != null)
         {
-            textComponent.text = senderName + ": " + messageText;
+            txt.text = $"<color=#ffac57>[{senderName}]</color> :- {messageText}";
         }
 
-        // Set avatar image
-        Transform avatarTransform = item.transform.Find("AvatarImage");
+        Image avatarImage = item.transform.Find("AvatarImage").GetComponent<Image>();
 
-        if (avatarTransform != null)
+        if (avatarImage != null)
         {
-            Image avatarImg = avatarTransform.GetComponent<Image>();
-            avatarImg.sprite = AvatarDatabase.Instance.GetAvatar(avatarIndex);
+            Sprite avatarSprite = AvatarDatabase.Instance.GetAvatar(avatarIndex);
+
+            avatarImage.sprite = avatarSprite;
+
+            Debug.Log($"SET AVATAR -> {senderName} -> {avatarIndex}");
         }
-    }
-
-    public override void OnEnable()
-    {
-        base.OnEnable();
-        PhotonNetwork.AddCallbackTarget(this);
-    }
-
-    public override void OnDisable()
-    {
-        base.OnDisable();
-        PhotonNetwork.RemoveCallbackTarget(this);
     }
 }
